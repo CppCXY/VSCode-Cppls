@@ -236,7 +236,7 @@ async function showMemoryReport(): Promise<void> {
 			'cppls.memoryReport',
 			'CppLS Memory Report',
 			vscode.ViewColumn.One,
-			{ enableScripts: false, retainContextWhenHidden: true },
+			{ enableScripts: false, enableCommandUris: true, retainContextWhenHidden: true },
 		);
 		memoryReportPanel.onDidDispose(() => {
 			memoryReportPanel = undefined;
@@ -279,7 +279,7 @@ function updateStatusBar(): void {
 			describePlanDetails(plan, running, { searched: [] }).replace(/\n/g, '  \n'),
 			'',
 			'$(dashboard) [Memory Report](command:cppls.showMemoryReport)',
-			'$(debug-restart) `cppls: Restart Language Server`',
+			'$(debug-restart) [Restart Language Server](command:cppls.restartServer)',
 		].join('\n'),
 	);
 	// A command link in a MarkdownString is hidden unless the string is trusted; this is the extension's own static

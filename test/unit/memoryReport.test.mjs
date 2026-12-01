@@ -17,6 +17,11 @@ function answer(overrides = {}) {
 		generatedAtMs: 0,
 		version: '0.6.0',
 		workspace: '/p/<workspace>',
+		processMemory: {
+			workingSetBytes: 16 * 1024 * 1024,
+			privateBytes: 20 * 1024 * 1024,
+			privateWorkingSetBytes: 18 * 1024 * 1024,
+		},
 		text: 'summaries 3 | declarations 10',
 		report: {
 			vfsFiles: 2,
@@ -80,9 +85,17 @@ test('byte counts use the unit a reader expects', () => {
 
 test('the page shows the detail ratio and names the risk at ninety percent', () => {
 	const html = renderMemoryReport(answer());
-	assert.match(html, /10% with boxed detail|90% with boxed detail/);
 	assert.match(html, /90% with boxed detail/);
 	assert.match(html, /side table|largely offset/);
+});
+
+test('the page shows the OS process memory beside the tracked estimate', () => {
+	const html = renderMemoryReport(answer());
+	assert.match(html, /Process memory/);
+	assert.match(html, /Task Manager shows/);
+	assert.match(html, /18\.0 MB/);
+	assert.match(html, /12\.0 MB/);
+	assert.match(html, /6\.0 MB/);
 });
 
 test('the page escapes workspace and log text rather than injecting it', () => {
