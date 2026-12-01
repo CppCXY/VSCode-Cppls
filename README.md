@@ -194,6 +194,7 @@ To keep this extension as the only answer, turn that one's IntelliSense off (its
 | `cppls: Restart Language Server` | Stops and starts the client. |
 | `cppls: Stop Language Server` | Stops the client without restarting it. |
 | `cppls: Show Server Info` | The active transport, the executable or endpoint, and every path that was searched. |
+| `cppls: Show Memory Report` | Opens a page with the server's own memory accounting — summaries, cooked readings, declarations and boxed detail, renderings, units and index tables. Also linked from the status-bar tooltip and the Server Info dialog. |
 | `cppls: Show Logs` | Opens the **cppls** output channel. |
 | `cppls: Check Development Server Port` | Probes the development TCP port and reports whether a server answers. |
 

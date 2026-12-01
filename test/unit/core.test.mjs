@@ -437,7 +437,7 @@ test('cuda documents are claimed by the id VS Code actually gives them', () => {
 
 	const grammars = contributes().grammars;
 	const scopes = grammars.map((grammar) => grammar.scopeName).sort();
-	assert.deepEqual(scopes, ['source.c', 'source.cpp', 'source.cpp.embedded.macro', 'source.cuda-cpp']);
+	assert.deepEqual(scopes, ['source.ascend-cpp', 'source.c', 'source.cpp', 'source.cpp.embedded.macro', 'source.cuda-cpp']);
 	for (const grammar of grammars) {
 		assert.ok(
 			fs.existsSync(path.join(EXTENSION_ROOT, grammar.path)),
@@ -514,7 +514,7 @@ test('headers belong to C++, not C', () => {
 	assert.ok(cpp.extensions.includes('.h'));
 	assert.deepEqual(
 		languages.map((language) => language.id).sort(),
-		['c', 'cpp', 'cuda-cpp'],
+		['ascend-cpp', 'c', 'cpp', 'cuda-cpp'],
 	);
 	for (const language of languages) {
 		assert.equal(language.configuration, './language-configuration.json');

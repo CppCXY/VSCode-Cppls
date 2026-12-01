@@ -21,6 +21,7 @@ import {
 } from './config';
 import { probeTcpPort } from './connection';
 import { describePlanDetails, statusBarText } from './plan';
+import { MEMORY_REPORT_METHOD, MemoryReportAnswer, renderMemoryReport } from './memoryReport';
 import { serverSearchPaths } from './serverPath';
 import { readServerConfig, describeServerConfig } from './settings';
 import { IServerLocation, IServerPosition } from './lspCustom';
@@ -29,6 +30,7 @@ let outputChannel: vscode.LogOutputChannel | undefined;
 let traceChannel: vscode.LogOutputChannel | undefined;
 let client: CpplsLanguageClient | undefined;
 let statusBar: vscode.StatusBarItem | undefined;
+let memoryReportPanel: vscode.WebviewPanel | undefined;
 
 export async function activate(context: vscode.ExtensionContext): Promise<void> {
 	outputChannel = vscode.window.createOutputChannel('cppls', { log: true });
@@ -144,10 +146,13 @@ function registerCommands(context: vscode.ExtensionContext): void {
 			const picked = await vscode.window.showInformationMessage(
 				details.replace(/\n/g, '  \n'),
 				{ modal: true },
+				'Memory Report',
 				'Show Logs',
 				'Restart',
 			);
-			if (picked === 'Show Logs') {
+			if (picked === 'Memory Report') {
+				await showMemoryReport();
+			} else if (picked === 'Show Logs') {
 				outputChannel?.show(true);
 			} else if (picked === 'Restart') {
 				await vscode.commands.executeCommand('cppls.restartServer');
@@ -196,8 +201,51 @@ function registerCommands(context: vscode.ExtensionContext): void {
 			}
 		}),
 
+		vscode.commands.registerCommand('cppls.showMemoryReport', showMemoryReport),
+
 		vscode.commands.registerCommand('cppls.showReferences', showReferences)
 	);
+}
+
+/**
+ * **The memory page**, built from the server's own accounting rather than from a client-side estimate.
+ *
+ * The request is an extension method (`cppls/memoryReport`); a server too old for it answers `MethodNotFound`, which
+ * is reported as a normal warning rather than a failed extension activation. The panel has no scripts, so the report
+ * is rendered by a pure function (`renderMemoryReport`) from the answer.
+ */
+async function showMemoryReport(): Promise<void> {
+	if (!client?.languageClient || !isRunning()) {
+		void vscode.window.showWarningMessage('cppls: the language server is not running, so there is no memory report.');
+		return;
+	}
+
+	let answer: MemoryReportAnswer;
+	try {
+		answer = await client.languageClient.sendRequest<MemoryReportAnswer>(MEMORY_REPORT_METHOD, {});
+	} catch (error) {
+		outputChannel?.warn(`memory report failed: ${String(error)}`);
+		void vscode.window.showWarningMessage(
+			'cppls: the language server does not answer the memory-report request (too old a server?).',
+		);
+		return;
+	}
+
+	if (!memoryReportPanel) {
+		memoryReportPanel = vscode.window.createWebviewPanel(
+			'cppls.memoryReport',
+			'CppLS Memory Report',
+			vscode.ViewColumn.One,
+			{ enableScripts: false, retainContextWhenHidden: true },
+		);
+		memoryReportPanel.onDidDispose(() => {
+			memoryReportPanel = undefined;
+		});
+	}
+
+	memoryReportPanel.title = `CppLS Memory Report — ${answer.version}`;
+	memoryReportPanel.webview.html = renderMemoryReport(answer);
+	memoryReportPanel.reveal(vscode.ViewColumn.One);
 }
 
 function showReferences(uri: string, pos: IServerPosition, locations: IServerLocation[]) {
@@ -224,15 +272,20 @@ function updateStatusBar(): void {
 	const running = isRunning();
 	const plan = client.currentPlan;
 	statusBar.text = statusBarText(plan, running);
-	statusBar.tooltip = new vscode.MarkdownString(
+	const tooltip = new vscode.MarkdownString(
 		[
 			'**Cpp Language Server**',
 			'',
 			describePlanDetails(plan, running, { searched: [] }).replace(/\n/g, '  \n'),
 			'',
+			'$(dashboard) [Memory Report](command:cppls.showMemoryReport)',
 			'$(debug-restart) `cppls: Restart Language Server`',
 		].join('\n'),
 	);
+	// A command link in a MarkdownString is hidden unless the string is trusted; this is the extension's own static
+	// command, not text from a workspace.
+	tooltip.isTrusted = true;
+	statusBar.tooltip = tooltip;
 }
 
 function logEnvironmentSummary(context: vscode.ExtensionContext): void {

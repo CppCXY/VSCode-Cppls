@@ -69,6 +69,11 @@
         "category": "cppls"
       },
       {
+        "command": "cppls.showMemoryReport",
+        "title": "Show Memory Report",
+        "category": "cppls"
+      },
+      {
         "command": "cppls.checkDevServer",
         "title": "Check Development Server Port",
         "category": "cppls"
