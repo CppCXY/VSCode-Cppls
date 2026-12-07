@@ -24,6 +24,7 @@ import { describePlanDetails, statusBarText } from './plan';
 import { MEMORY_REPORT_METHOD, MemoryReportAnswer, renderMemoryReport } from './memoryReport';
 import { serverSearchPaths } from './serverPath';
 import { readServerConfig, describeServerConfig } from './settings';
+import { switchHeaderContext } from './switchHeaderContext';
 import { IServerLocation, IServerPosition } from './lspCustom';
 
 let outputChannel: vscode.LogOutputChannel | undefined;
@@ -202,6 +203,10 @@ function registerCommands(context: vscode.ExtensionContext): void {
 		}),
 
 		vscode.commands.registerCommand('cppls.showMemoryReport', showMemoryReport),
+
+		vscode.commands.registerCommand('cppls.switchHeaderContext', async () =>
+			switchHeaderContext(client, outputChannel),
+		),
 
 		vscode.commands.registerCommand('cppls.showReferences', showReferences)
 	);

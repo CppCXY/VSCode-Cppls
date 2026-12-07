@@ -4,6 +4,17 @@ All notable changes to the "cppls" extension will be documented in this file.
 
 Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how to structure this file.
 
+## [Unreleased]
+
+### Added
+
+- **Switch Header Context** (`cppls.switchHeaderContext`, also on the editor's right-click menu). A header has no
+  compilation of its own: the server resolves which translation unit interprets it (`[header_context]`, the source
+  beside it, or the include graph) and this command opens it, at the `#include` line that names the header. On a source
+  it opens the header the source is the context of. When several units read the same header, a picker lists them with
+  the resolved one first. The request is the extension method `textDocument/switchHeaderContext`; a server too old for
+  it is reported as a warning, not a failed command.
+
 ## [0.5.0]
 
 ### Fixed

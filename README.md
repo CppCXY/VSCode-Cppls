@@ -197,6 +197,7 @@ To keep this extension as the only answer, turn that one's IntelliSense off (its
 | `cppls: Show Memory Report` | Opens a page with the server's own memory accounting — summaries, cooked readings, declarations and boxed detail, renderings, units and index tables. Also linked from the status-bar tooltip and the Server Info dialog. |
 | `cppls: Show Logs` | Opens the **cppls** output channel. |
 | `cppls: Check Development Server Port` | Probes the development TCP port and reports whether a server answers. |
+| `cppls: Switch Header Context` | On a header, opens the translation unit that interprets it — the `[header_context]` choice, the source beside it, or a file that includes it — at the `#include` line; on a source, opens the header it is the context of. Several readers are offered as a picker with the resolved one first. Also on the editor's right-click menu. |
 
 ## Languages and files
 

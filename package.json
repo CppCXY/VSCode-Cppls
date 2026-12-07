@@ -82,8 +82,28 @@
         "command": "cppls.switchheadersource",
         "title": "Switch Between Source/Header",
         "category": "cppls"
+      },
+      {
+        "command": "cppls.switchHeaderContext",
+        "title": "Switch Header Context",
+        "category": "cppls"
       }
     ],
+    "menus": {
+      "editor/context": [
+        {
+          "command": "cppls.switchHeaderContext",
+          "when": "editorTextFocus && (editorLangId == cpp || editorLangId == c || editorLangId == cuda-cpp || editorLangId == ascend-cpp)",
+          "group": "navigation@9"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "cppls.switchHeaderContext",
+          "when": "editorLangId == cpp || editorLangId == c || editorLangId == cuda-cpp || editorLangId == ascend-cpp"
+        }
+      ]
+    },
     "languages": [
       {
         "id": "c",
