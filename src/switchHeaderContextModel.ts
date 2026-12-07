@@ -1,11 +1,21 @@
 /**
- * The pure half of `cppls.switchHeaderContext`: the method name, the answer's shape, and the decisions a test can make
- * without an editor — which candidates are usable, which one is the target, and what a picker should say about them.
+ * The pure half of `cppls.switchHeaderContext`: the two method names, the answer's shape, and the decisions a test can
+ * make without an editor — which candidates are usable, which one is in force, what the picker says about them, and
+ * whether a range the server sent can be placed at all.
  *
  * The editor half is `switchHeaderContext.ts`, and the split is the one `inactiveRegionsModel` makes: a decision that
  * needs no `vscode` is tested in a plain Node process (`test/unit/switchHeaderContext.test.mjs`).
+ *
+ * ```text
+ * textDocument/headerContext        { chosen, candidates }   the units that read this file
+ * textDocument/switchHeaderContext  { chosen, candidates }   …after reading it in the chosen one
+ * ```
  */
 
+/** The read half: the units that read a header, and the one in force. */
+export const HEADER_CONTEXT_METHOD = 'textDocument/headerContext';
+
+/** The write half: read the file in a given unit, or go back to the project's resolution (`context: null`). */
 export const SWITCH_HEADER_CONTEXT_METHOD = 'textDocument/switchHeaderContext';
 
 export interface IServerPosition {
@@ -18,26 +28,25 @@ export interface IServerRange {
 	end: IServerPosition;
 }
 
-/** One file the header-context relation joins, at the place the relation is written. */
+/** One unit that reads the file, at the `#include` line that names it (or `(0,0)` when it does not include it). */
 export interface IHeaderContextLocation {
 	uri: string;
 	range: IServerRange;
 }
 
 /**
- * The server's answer: the file to open, and every file the relation joins (the target first).
+ * The server's answer.
  *
- * Both fields are optional here because a **client** has to tolerate an answer that is missing them — an older server
- * answers `null`, a malformed one answers `{}` — and the functions below are what turn that into a decision.
+ * Both fields are optional here because a **client** has to tolerate an answer missing them — an older server answers
+ * `null`, a malformed one `{}` — and the functions below turn that into a decision.
  */
 export interface IHeaderContextAnswer {
-	target?: IHeaderContextLocation | null;
+	chosen?: IHeaderContextLocation | null;
 	candidates?: IHeaderContextLocation[] | null;
 }
 
-/** One row of the picker, in the shape a test can compare. */
+/** One row of the picker, in the shape a test can compare. `index` is the candidate's, or `-1` for "Auto". */
 export interface IHeaderContextPick {
-	/** The position in [`candidates_of`]'s list, so the caller can map the pick back to the location it was given. */
 	index: number;
 	label: string;
 	description?: string;
@@ -56,10 +65,9 @@ export function is_usable(location: unknown): location is IHeaderContextLocation
 /**
  * A location's range, or `undefined` when it is not a position an editor can place.
  *
- * The range is validated rather than trusted: a range the server computed for text the client has since changed can
- * name a line that no longer exists, and VS Code clamps such a range onto the last line — which would put the cursor
- * somewhere the answer never meant. `undefined` makes the caller open the file at its top, which is the honest
- * fallback.
+ * Validated rather than trusted: a range the server computed for text the client has since changed can name a line
+ * that no longer exists, and VS Code clamps such a range onto the last line — which would point at a `#include` the
+ * answer never meant. `undefined` makes the caller fall back to the top of the unit, which is the honest answer.
  */
 export function range_of(
 	location: IHeaderContextLocation | undefined | null,
@@ -96,37 +104,54 @@ export function candidates_of(
 }
 
 /**
- * **The file the command should open** — the server's target when it named one that is usable, and the first
- * candidate otherwise. The two agree when the server is well-behaved (`target` *is* `candidates[0]`), and this is the
- * rule that keeps them agreeing when it is not.
+ * **The environment in force** — the server's `chosen` when it named a usable one, and the first candidate otherwise.
+ * The two agree when the server is well behaved (`chosen` *is* `candidates[0]`); this is what keeps them agreeing when
+ * it is not.
  */
-export function target_of(
+export function chosen_of(
 	answer: IHeaderContextAnswer | undefined | null,
 ): IHeaderContextLocation | undefined {
-	return is_usable(answer?.target) ? answer.target : candidates_of(answer)[0];
+	return is_usable(answer?.chosen) ? answer.chosen : candidates_of(answer)[0];
+}
+
+/** The index of the environment in force in [`candidates_of`]'s list, or `-1` when the list does not hold it. */
+export function chosen_index(answer: IHeaderContextAnswer | undefined | null): number {
+	const chosen = chosen_of(answer)?.uri;
+	return candidates_of(answer).findIndex((candidate) => candidate.uri === chosen);
 }
 
 /**
- * **The picker's rows**, the target first.
+ * **The picker's rows**: `Auto` first, then every unit, the one in force marked.
  *
- * The first row is marked and described as the resolved context, because that is the file a plain switch would have
- * opened: a reader who opens the list is choosing *another* context, and the list has to say which one is the answer.
- * `name_of` decides what a row is called — the editor passes the workspace-relative path, a test passes the URI.
+ * `Auto` is always offered, because a reader who changed the context earlier needs a way back to the project's own
+ * resolution — and it says what that resolution *is* in its description, so choosing it is not a blind click. `name_of`
+ * decides what a row is called (the editor passes the workspace-relative path, a test the URI).
  */
 export function pick_items(
 	answer: IHeaderContextAnswer | undefined | null,
 	name_of: (uri: string) => string,
 ): IHeaderContextPick[] {
 	const candidates = candidates_of(answer);
-	// By **URI**, not by object identity: the server's `target` is its own copy of the first candidate, and a client
-	// that compared references would mark nothing.
-	const target = target_of(answer)?.uri;
-	return candidates.map((candidate, index) => {
-		const is_target = candidate.uri === target;
-		return {
+	const chosen = chosen_index(answer);
+	const items: IHeaderContextPick[] = [
+		{
+			index: -1,
+			label: '$(sync) Auto',
+			description:
+				chosen >= 0
+					? `the project's resolution — ${name_of(candidates[chosen].uri)}`
+					: "the project's resolution",
+		},
+	];
+	for (const [index, candidate] of candidates.entries()) {
+		const line = range_of(candidate)?.start.line;
+		items.push({
 			index,
-			label: `${is_target ? '$(check) ' : '$(file) '}${name_of(candidate.uri)}`,
-			description: is_target ? 'the resolved context' : undefined,
-		};
-	});
+			label: `${index === chosen ? '$(check) ' : '$(file) '}${name_of(candidate.uri)}`,
+			description:
+				line === undefined || line === 0 ? undefined : `#include on line ${line + 1}`,
+			detail: candidate.uri,
+		});
+	}
+	return items;
 }

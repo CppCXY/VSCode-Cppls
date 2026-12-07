@@ -10,10 +10,11 @@ Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how 
 
 - **Switch Header Context** (`cppls.switchHeaderContext`, also on the editor's right-click menu). A header has no
   compilation of its own: the server resolves which translation unit interprets it (`[header_context]`, the source
-  beside it, or the include graph) and this command opens it, at the `#include` line that names the header. On a source
-  it opens the header the source is the context of. When several units read the same header, a picker lists them with
-  the resolved one first. The request is the extension method `textDocument/switchHeaderContext`; a server too old for
-  it is reported as a warning, not a failed command.
+  beside it, or the include graph), and this command lets the reader choose among those units. The file is then
+  analysed in the chosen unit's environment — its macros, include paths and language — so diagnostics, inlay hints,
+  semantic tokens and inactive regions all follow, and `Auto` returns to the project's own resolution. The requests are
+  the extension methods `textDocument/headerContext` and `textDocument/switchHeaderContext`; a server too old for them
+  is reported as a warning, not a failed command.
 
 ## [0.5.0]
 

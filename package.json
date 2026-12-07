@@ -85,7 +85,7 @@
       },
       {
         "command": "cppls.switchHeaderContext",
-        "title": "Switch Header Context",
+        "title": "Switch Header Context...",
         "category": "cppls"
       }
     ],

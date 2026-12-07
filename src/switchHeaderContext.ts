@@ -1,39 +1,33 @@
 /**
- * **Switch Header Context** — the right-click question "which file does this one belong to?".
+ * **Switch Header Context** — read the current header in the translation unit the reader chooses.
  *
- * A header has no compilation of its own; the server resolves the translation unit that interprets it from
- * `[header_context]`, the source beside it, or the include graph (`textDocument/switchHeaderContext`). This command is
- * the reader's end of that answer:
+ * A header has no compilation of its own; the server resolves one for it — `[header_context]`, the source beside it,
+ * or a file that includes it — and that resolution decides what its macros, include paths and language are. The
+ * command lists those units and tells the server which one to use:
  *
  * ```text
- * widget.h  ──▶  widget.cpp    at the `#include` that names it (or at its top)
- * widget.cpp ─▶  widget.h      the header this source is the context of
- * several readers ─▶ a quick pick, the resolved context first
+ * Auto                        the project's own resolution (and this is a way back to it)
+ * src/a.c                     read the header as a.c's translation unit reads it
+ * src/b.c                     …or as b.c's
  * ```
  *
- * The decision half is `switchHeaderContextModel.ts` — what is usable, which is the target, what the picker says —
- * and it is tested without an editor. This file is the part that needs `vscode`: send, pick, open.
+ * The analysis then answers about the header in the chosen environment — diagnostics, inlay hints, semantic tokens,
+ * inactive regions — and the server asks the editor to ask again for the pull channels. Inactive regions are a push the
+ * server re-publishes on its own, so nothing here has to repaint them.
  */
 
 import * as vscode from 'vscode';
 
 import type { CpplsLanguageClient } from './client';
 import {
+	HEADER_CONTEXT_METHOD,
 	IHeaderContextAnswer,
-	IHeaderContextLocation,
 	SWITCH_HEADER_CONTEXT_METHOD,
 	candidates_of,
+	chosen_of,
 	pick_items,
-	range_of,
-	target_of,
 } from './switchHeaderContextModel';
 
-/**
- * The command's whole body.
- *
- * A failure of the request is reported as a warning and **not** as a failed command: an older server answers
- * `MethodNotFound`, which is a fact about the installation, not about the file the reader asked about.
- */
 export async function switchHeaderContext(
 	client: CpplsLanguageClient | undefined,
 	outputChannel: vscode.LogOutputChannel | undefined,
@@ -47,12 +41,53 @@ export async function switchHeaderContext(
 		void vscode.window.setStatusBarMessage('cppls: the language server is not running', 4000);
 		return;
 	}
+	const document = editor.document;
+	const request = { textDocument: { uri: document.uri.toString() } };
 
 	let answer: IHeaderContextAnswer | undefined;
 	try {
 		answer = await languageClient.sendRequest<IHeaderContextAnswer>(
+			HEADER_CONTEXT_METHOD,
+			request,
+		);
+	} catch (error) {
+		outputChannel?.warn(`headerContext failed: ${String(error)}`);
+		void vscode.window.showWarningMessage(
+			'cppls: the language server does not answer `textDocument/headerContext` (too old a server?).',
+		);
+		return;
+	}
+
+	const candidates = candidates_of(answer);
+	if (candidates.length === 0) {
+		// **A file that compiles itself has no environment to choose** — a `.cpp` is its own translation unit, and a
+		// header no unit reads has no other one. The message says which, rather than a picker of nothing.
+		void vscode.window.setStatusBarMessage(
+			'cppls: this file has no include context to switch (it is nobody\'s header)',
+			4000,
+		);
+		return;
+	}
+
+	const items = pick_items(answer, name_of_a_uri).map((pick) => ({
+		...pick,
+		// `Auto` names no unit; every other row is the candidate at its index.
+		context: pick.index < 0 ? undefined : candidates[pick.index],
+	}));
+	const picked = await vscode.window.showQuickPick(items, {
+		title: 'Switch Header Context',
+		placeHolder: 'The translation unit that reads this header, or the project\'s own resolution',
+		matchOnDescription: true,
+	});
+	if (!picked) {
+		return;
+	}
+
+	let switched: IHeaderContextAnswer | undefined;
+	try {
+		switched = await languageClient.sendRequest<IHeaderContextAnswer>(
 			SWITCH_HEADER_CONTEXT_METHOD,
-			{ textDocument: { uri: editor.document.uri.toString() } },
+			{ ...request, context: picked.context ?? null },
 		);
 	} catch (error) {
 		outputChannel?.warn(`switchHeaderContext failed: ${String(error)}`);
@@ -62,65 +97,20 @@ export async function switchHeaderContext(
 		return;
 	}
 
-	const candidates = candidates_of(answer);
-	if (candidates.length === 0) {
-		void vscode.window.setStatusBarMessage('cppls: no header context for this file', 4000);
-		return;
-	}
-
-	let chosen = target_of(answer);
-	if (candidates.length > 1) {
-		const items = pick_items(answer, name_of_a_uri).map((pick) => ({
-			...pick,
-			// The row's text is the model's; the location is the caller's, keyed by the position it came from.
-			location: candidates[pick.index],
-		}));
-		const picked = await vscode.window.showQuickPick(items, {
-			title: 'Switch Header Context',
-			placeHolder: 'The translation unit that reads this header, or the header this source is the context of',
-			matchOnDescription: true,
-		});
-		if (!picked) {
-			return;
-		}
-		chosen = picked.location;
-	}
-	if (!chosen) {
-		return;
-	}
-	await reveal(chosen, editor);
-}
-
-/**
- * **Open the counterpart at the place the relation is written**, beside the file the reader came from.
- *
- * A range the model rejected (text the server's answer is older than) opens the file at its top rather than at a
- * clamped line — the fallback `range_of` exists for.
- */
-async function reveal(location: IHeaderContextLocation, from: vscode.TextEditor): Promise<void> {
-	const uri = vscode.Uri.parse(location.uri);
-	const document = await vscode.workspace.openTextDocument(uri);
-	const range = range_of(location);
-	const selection = range
-		? new vscode.Range(
-				range.start.line,
-				range.start.character,
-				range.end.line,
-				range.end.character,
-			)
-		: new vscode.Range(0, 0, 0, 0);
-	await vscode.window.showTextDocument(document, {
-		preview: false,
-		viewColumn: from.viewColumn ?? vscode.ViewColumn.Active,
-		selection,
-	});
+	const chosen = chosen_of(switched);
+	void vscode.window.setStatusBarMessage(
+		chosen
+			? `cppls: header context — ${name_of_a_uri(chosen.uri)}`
+			: 'cppls: header context — the project\'s resolution',
+		4000,
+	);
 }
 
 /**
  * What a candidate is called in the picker: the workspace-relative path, or the path itself for a file outside it.
  *
- * `asRelativePath` already answers the path for a file outside the workspace on recent versions, and the comparison
- * keeps an older one from printing a `../..`-laden label.
+ * `asRelativePath` already answers the path for a file outside the workspace on recent versions; the comparison keeps
+ * an older one from printing a `../..`-laden label.
  */
 function name_of_a_uri(uri: string): string {
 	const parsed = vscode.Uri.parse(uri);
