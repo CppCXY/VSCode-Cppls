@@ -198,6 +198,7 @@ To keep this extension as the only answer, turn that one's IntelliSense off (its
 | `cppls: Show Logs` | Opens the **cppls** output channel. |
 | `cppls: Check Development Server Port` | Probes the development TCP port and reports whether a server answers. |
 | `cppls: Switch Header Context` | On a header, picks the translation unit its environment comes from — the project's own resolution, a `[header_context]` choice, or one of the files that `#include` it — and re-reads the file as that unit does: its macros, include paths and language, so diagnostics, inlay hints and inactive regions follow. `Auto` goes back to the project's resolution. Also on the editor's right-click menu. |
+| `cppls: Show File Context` | Opens a page with the environment the active file is read in: the compiler and how it was found, the standard, the command line and the compilation database behind it, the include paths and command-line macros, and — for a header — the translation unit that gives it its environment, the rule that chose it (`[header_context]`, the source beside it, an includer, or the reader's own choice) and how many units could. The status bar shows the same summary (`C++ · c++20 · ctx a.c`) and opens the page on click. Also on the editor's right-click menu. |
 
 ## Languages and files
 

@@ -88,6 +88,12 @@
         "title": "Switch Header Context...",
         "category": "cppls"
       }
+,
+      {
+        "command": "cppls.showFileContext",
+        "title": "Show File Context",
+        "category": "cppls"
+      }
     ],
     "menus": {
       "editor/context": [
@@ -96,10 +102,21 @@
           "when": "editorTextFocus && (editorLangId == cpp || editorLangId == c || editorLangId == cuda-cpp || editorLangId == ascend-cpp)",
           "group": "navigation@9"
         }
+,
+        {
+          "command": "cppls.showFileContext",
+          "when": "editorTextFocus && (editorLangId == cpp || editorLangId == c || editorLangId == cuda-cpp || editorLangId == ascend-cpp)",
+          "group": "navigation@0"
+        }
       ],
       "commandPalette": [
         {
           "command": "cppls.switchHeaderContext",
+          "when": "editorLangId == cpp || editorLangId == c || editorLangId == cuda-cpp || editorLangId == ascend-cpp"
+        }
+,
+        {
+          "command": "cppls.showFileContext",
           "when": "editorLangId == cpp || editorLangId == c || editorLangId == cuda-cpp || editorLangId == ascend-cpp"
         }
       ]

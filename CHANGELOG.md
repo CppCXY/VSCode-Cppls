@@ -8,6 +8,14 @@ Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how 
 
 ### Added
 
+- **Show File Context** (`cppls.showFileContext`, also on the editor's right-click menu). A page — and a status-bar
+  line — that says how the active file is read: the compiler and how it was chosen, the standard, the command line and
+  the compilation database behind it, the include paths and command-line macros, and, for a header, the translation
+  unit that gives it its environment together with the rule that chose it (the project's resolution, the reader's own
+  choice, or an includer) and how many units could. It answers the request the server declares as
+  `cppls/fileContext`; a server too old for it is reported as a warning rather than a failed command. The status bar
+  shows `C++ · c++20 · ctx a.c` and opens the page on click.
+
 - **Switch Header Context** (`cppls.switchHeaderContext`, also on the editor's right-click menu). A header has no
   compilation of its own: the server resolves which translation unit interprets it (`[header_context]`, the source
   beside it, or the include graph), and this command lets the reader choose among those units. The file is then

@@ -24,6 +24,8 @@ import { describePlanDetails, statusBarText } from './plan';
 import { MEMORY_REPORT_METHOD, MemoryReportAnswer, renderMemoryReport } from './memoryReport';
 import { serverSearchPaths } from './serverPath';
 import { readServerConfig, describeServerConfig } from './settings';
+import { file_context_of, showFileContext } from './fileContext';
+import { context_status_text, context_tooltip, has_context } from './fileContextModel';
 import { switchHeaderContext } from './switchHeaderContext';
 import { IServerLocation, IServerPosition } from './lspCustom';
 
@@ -32,6 +34,7 @@ let traceChannel: vscode.LogOutputChannel | undefined;
 let client: CpplsLanguageClient | undefined;
 let statusBar: vscode.StatusBarItem | undefined;
 let memoryReportPanel: vscode.WebviewPanel | undefined;
+let contextStatusBar: vscode.StatusBarItem | undefined;
 
 export async function activate(context: vscode.ExtensionContext): Promise<void> {
 	outputChannel = vscode.window.createOutputChannel('cppls', { log: true });
@@ -56,6 +59,15 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 	context.subscriptions.push(statusBar);
 
 	registerCommands(context);
+
+	// **The environment the active file is read in**, at a glance: the language and standard, and for a header the unit
+	// that gives it its environment. It is a request rather than client math because the answer belongs to the server.
+	contextStatusBar = vscode.window.createStatusBarItem('cppls.context', vscode.StatusBarAlignment.Right, 99);
+	contextStatusBar.name = 'CppLS File Context';
+	contextStatusBar.command = 'cppls.showFileContext';
+	contextStatusBar.hide();
+	context.subscriptions.push(contextStatusBar, vscode.window.onDidChangeActiveTextEditor(() => void updateContextStatusBar()));
+	context.subscriptions.push(vscode.window.onDidChangeVisibleTextEditors(() => void updateContextStatusBar()));
 
 	// Keep the status bar and the LSP trace level in sync with the settings.
 	context.subscriptions.push(
@@ -91,6 +103,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 
 	logEnvironmentSummary(context);
 	updateStatusBar();
+	void updateContextStatusBar();
 
 	// Fire and forget: activation must not fail because the server is missing.
 	void client.start().then(() => {
@@ -104,6 +117,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 			);
 		}
 		updateStatusBar();
+		void updateContextStatusBar();
 	});
 }
 
@@ -204,12 +218,52 @@ function registerCommands(context: vscode.ExtensionContext): void {
 
 		vscode.commands.registerCommand('cppls.showMemoryReport', showMemoryReport),
 
-		vscode.commands.registerCommand('cppls.switchHeaderContext', async () =>
-			switchHeaderContext(client, outputChannel),
+		vscode.commands.registerCommand('cppls.switchHeaderContext', async () => {
+			await switchHeaderContext(client, outputChannel);
+			// The header's environment changed without the document changing, so the status bar has to be asked again.
+			await updateContextStatusBar();
+		}),
+
+		vscode.commands.registerCommand('cppls.showFileContext', async () =>
+			showFileContext(client, outputChannel),
 		),
 
 		vscode.commands.registerCommand('cppls.showReferences', showReferences)
 	);
+}
+
+/// A request in flight, so a slow answer for a previous editor cannot overwrite the current one.
+let contextStatusRequest = 0;
+
+/**
+ * **Refresh the file-context item** for the file in the active editor.
+ *
+ * The answer is the server's (`cppls/fileContext`), because every field in it — the compiler, the command, the header
+ * context — is a fact only the analysis holds. Nothing is cached: the item is hidden rather than left stale when there
+ * is no server, no editor, or no answer yet, and a request that was overtaken by a newer one is dropped.
+ */
+async function updateContextStatusBar(): Promise<void> {
+	const item = contextStatusBar;
+	if (!item) {
+		return;
+	}
+	const editor = vscode.window.activeTextEditor;
+	if (!editor || !client?.languageClient || !isRunning()) {
+		item.hide();
+		return;
+	}
+	const mine = ++contextStatusRequest;
+	const answer = await file_context_of(client, editor.document.uri, outputChannel);
+	if (mine !== contextStatusRequest) {
+		return;
+	}
+	if (!has_context(answer)) {
+		item.hide();
+		return;
+	}
+	item.text = context_status_text(answer);
+	item.tooltip = context_tooltip(answer);
+	item.show();
 }
 
 /**
