@@ -83,10 +83,11 @@ shipped 30 MB of archives from `temp/` until `.vscodeignore` excluded it.
    finding out after seven packages exist.
 4. **CI builds every platform and releases it.** [`.github/workflows/build.yml`](https://github.com/CppCXY/VSCode-Cppls/blob/main/.github/workflows/build.yml)
    runs one job per target (`win32-x64`, `win32-arm64`, `linux-x64`, `linux-arm64`, `alpine-x64`, `darwin-x64`,
-   `darwin-arm64`): it downloads that platform's server, packages the `.vsix`, checks it, and uploads it. On a tag, two
-   more jobs run: **release** creates the GitHub release and attaches every `.vsix`, and **publish** uploads the same
-   files to the Marketplace — one per platform, which the `TargetPlatform` inside each `.vsix` makes possible. A push to
-   `main` has already built the packages; only a tag attaches and publishes them.
+   `darwin-arm64`): it downloads that platform's server, packages the `.vsix`, checks it, and uploads it. On a tag, three
+   more jobs run: **release** creates the GitHub release and attaches every `.vsix`, **publish** uploads the same files
+   to the Marketplace, and **publish-openvsx** uploads them to Open VSX — one per platform, which the `TargetPlatform`
+   inside each `.vsix` makes possible. A push to `main` has already built the packages; only a tag attaches and publishes
+   them.
 5. **The Marketplace needs `VSCODE_RELEASE`.** The publish job reads it from the repository secrets: an Azure DevOps
    personal access token with the Marketplace's *Manage* scope, added under **Settings → Secrets and variables →
    Actions**. Without it the job fails with a message saying exactly that — the release and its assets are already
@@ -108,6 +109,18 @@ shipped 30 MB of archives from `temp/` until `.vscodeignore` excluded it.
 
    ```bash
    VSCE_PAT=<token> npx vsce publish --packagePath cppls-win32-x64.vsix --skip-duplicate
+   ```
+6. **Open VSX needs `OVSX_RELEASE`.** The `publish-openvsx` job publishes the same platform packages with
+   [`ovsx`](https://github.com/eclipse/openvsx/tree/master/cli) to <https://open-vsx.org>, which is what VSCodium,
+   Gitpod and Theia install from. The repository secret is an Open VSX access token with publish rights for the
+   `CppCXY` namespace, added under **Settings → Secrets and variables → Actions**. Without it the job fails with a
+   message naming the secret — the release and Marketplace listing are unaffected, so add the secret and re-run only
+   that job. Each package is one upload with its target, and `--skip-duplicate` makes a re-run safe.
+
+   The same command by hand (one path per platform):
+
+   ```bash
+   OVSX_PAT=<token> npx --yes ovsx@1.4.0 publish cppls-win32-x64.vsix --target win32-x64 --skip-duplicate
    ```
 
 ## Exercising the pipeline without a tag

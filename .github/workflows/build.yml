@@ -11,12 +11,14 @@ name: Build VSIX
 # packages and keeps them as workflow artifacts. A tag goes further:
 #
 #   release   creates the GitHub release for the tag and attaches every `.vsix`;
-#   publish   uploads the same `.vsix` files to the Marketplace, one per platform.
+#   publish   uploads the same `.vsix` files to the Marketplace, one per platform;
+#   publish-openvsx  uploads the same packages to Open VSX.
 #
 # The Marketplace upload needs the repository secret `VSCODE_RELEASE` (an Azure DevOps
-# personal access token with the Marketplace's *Manage* scope). Without it the
-# publish job fails with a message saying so — the release still exists, so the
-# packages can be published by hand afterwards.
+# personal access token with the Marketplace's *Manage* scope). The Open VSX upload
+# needs `OVSX_RELEASE` (an Open VSX access token with publish rights for the
+# `CppCXY` namespace). Without one the matching job fails with a message saying so —
+# the release still exists, so the packages can be published by hand afterwards.
 
 on:
   push:
@@ -167,3 +169,57 @@ jobs:
       # "the listing is not there yet".
       - name: Verify every platform reached the Marketplace
         run: node scripts/check-marketplace.mjs --attempts 20 --delay 30000
+
+  publish-openvsx:
+    name: Publish to Open VSX
+    needs: package
+    # **The same tag, the same packages.** Open VSX is the registry VS Code forks
+    # (VSCodium, Gitpod, Theia) install from, and it has no access to the
+    # Marketplace listing. Each platform package is published with its target so
+    # Open VSX offers the right download, exactly as the Marketplace job does.
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: vsix-*
+          path: vsix
+          merge-multiple: true
+
+      # **A missing token must say so**, not look like a publishing bug: the
+      # release already has the packages, and adding the secret and re-running
+      # this job is all that is needed.
+      - name: Check the Open VSX token
+        env:
+          OVSX_PAT: ${{ secrets.OVSX_RELEASE }}
+        run: |
+          if [ -z "$OVSX_PAT" ]; then
+            echo "::error title=OVSX_RELEASE is not set::Add the repository secret OVSX_RELEASE (an Open VSX access token with publish rights for the CppCXY namespace), then re-run this job. The release already has every .vsix attached."
+            exit 1
+          fi
+
+      # **One invocation per package**, so a failure names the platform it belongs
+      # to instead of a list of seven paths. The target is read from the file name
+      # (`cppls-win32-x64.vsix` → `win32-x64`) because `ovsx` needs it to keep the
+      # platform-specific packages apart; `--skip-duplicate` makes a re-run after a
+      # partial failure safe.
+      - name: Publish every platform
+        env:
+          OVSX_PAT: ${{ secrets.OVSX_RELEASE }}
+        run: |
+          for package in vsix/*.vsix; do
+            target="$(basename "$package" .vsix)"
+            target="${target#cppls-}"
+            echo "publishing $package as $target"
+            npx --yes ovsx@1.4.0 publish "$package" --target "$target" --skip-duplicate
+          done
