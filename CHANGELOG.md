@@ -24,6 +24,22 @@ Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how 
   the extension methods `textDocument/headerContext` and `textDocument/switchHeaderContext`; a server too old for them
   is reported as a warning, not a failed command.
 
+### Changed
+
+- **Refactor Type System**
+
+- **Enhance Inlayhint Support**
+
+### Fixed
+
+- **A broken file no longer turns into a 30 000-deep tree.** The recovery for a failed expression statement — and for
+  any statement rule that gave up part-way — *detached* its node instead of ending it, and the tree builder balances a
+  detached node at the end of the stream, so every statement written after it became a **child**: one level of depth
+  per failure. A file of 30 177 failed lines (`libcxxabi/test/DemangleTestCases.inc`, an array-initialiser fragment
+  parsed as a translation unit) came out **29 928 deep**, deep enough that the scope walk overflowed its 16 MiB stack
+  and took the whole-tree index down with it. The node now ends at the cursor, which is what the missing-`;` path
+  already did. Measured after the fix: the whole LLVM tree (51 041 files) indexes in 15.7 min instead of crashing.
+
 ## [0.5.0]
 
 ### Fixed

@@ -21,7 +21,7 @@ and the two C++26 language features nothing else parses yet, **static reflection
 | **Navigation** | Go to definition, type definition and implementation — through macros, aliases, `auto`, overloads and template instantiations |
 | **Hover** | The declaration and its type, a macro's replacement list, an enumerator's value, a constant's value |
 | **References and rename** | Project-wide, including names reached only through an `#include` |
-| **Diagnostics** | Parse errors and semantic checks, reported as you type — [26 rules](#diagnostics), each one switchable |
+| **Diagnostics** | Parse errors and semantic checks, reported as you type — [many rules](#diagnostics), each one switchable |
 | **Format strings** | `printf`, `std::format` and `scanf` strings are coloured, explained on hover, and completed — [see below](#format-strings) |
 | **Inlay hints** | Parameter names inside a call: `scale(count: 3, factor: 0.5)` |
 | **Formatting** | Whole document and selection — built on the same parser, [not clang-format](#formatting) |
@@ -43,7 +43,7 @@ printf("%s: %d of %d\n", name, index, total);
 std::format("{} has {:.1f} MiB", file, size);
 ```
 
-`printf`, `std::format` and the `scanf` family are on by default; `[format.functions]` teaches it a project's own
+`printf`, `std::format` and the `scanf` family are on by default; `[format_strings.functions]` teaches it a project's own
 wrappers, including where their format string sits (`trace(level, fmt, …)`).
 
 ## Install
@@ -104,41 +104,45 @@ of silently ignored. The full reference is in
 [`docs/configuration.md`](https://github.com/CppCXY/cpp_ls/blob/main/docs/configuration.md).
 
 ```toml
-locale = "zh-CN"                             # messages in this project, over the editor's language
-
-[workspace]
-exclude = ["build/**", "third_party/**"]     # globs the analysis must not read
-source_extensions = ["cuh", "ipp"]           # added to the files the engine already knows
-
-[compile]
-database = "build/compile_commands.json"     # when discovery would not find it (`build_database.json` too)
-compiler = "clang++"                         # whose headers and macros are read
-standard = "c++20"                           # the project-wide -std=
-args = ["-DFEATURE=1", "-Iinclude"]          # the whole command line, *instead of* the database's
-extra_args = ["-Wall"]                       # appended to whichever set won
-remove_args = ["-Werror"]                    # dropped from whichever set won
-
-[[compile.target]]                           # a target that differs from the project
-name = "embedded"
-sources = ["firmware/**"]
-standard = "c++17"
-args = ["-mcpu=cortex-m4"]
-
-[index]
-cache_dir = ".cppls"                         # where index summaries are cached, relative to the root
-max_files = 10000                            # bound on the project scan
-
 [diagnostics]
-enable = []                                  # only these rules, when non-empty
-disable = ["unused"]                         # and never these
+on_change_ms = 300       # debounce for push diagnostics; pull requests remain client-driven
+enable = []              # start from this list only (an empty list means "everything")
+disable = []             # never report these — wins over `enable`, and over the defaults
+                         # e.g. disable = ["missing-include", "unused"] — the rule names are the codes below
 
 [hover]
-enable = true                                # false turns hover off
+enable = true            # whether hover answers at all
 
-[format]
-printf = true                                # the printf family, and fmt::printf
-std = true                                   # std::format / std::print / fmt::format
-scanf = true                                 # scanf and friends
+[inlay]                  # what the editor draws inside the code
+enable = true            # the whole feature; `false` answers an empty list without querying
+parameter_names = true   # `scale(count: 3, factor: 0.5)`
+types = true             # `auto n: int`, structured bindings, deduced returns
+template_arguments = true  # `make_pair<T = int, U = double>(…)`
+enum_values = true       # `enum Color { Red = 0, Green = 5 }`
+max_length = 0           # truncate a rendered label; 0 means no limit
+
+[code_lens]
+enable = true            # the `N references` a function gets, and its price: a reference query per function
+                         # (measured at 5 ms a lens), paid when a file is opened or saved. `false` answers no lens
+                         # at all, without running the query.
+
+[completion]
+max_items = 1000         # how many items one completion may carry; clamped to 1..20000
+suggest_unincluded = true  # offer names from a nearby header, with the `#include` that makes them usable
+
+[format]                 # how this project's files are formatted
+formatter = "clang-format"   # the default: found on PATH. Or "cpp_formatter" for the built-in one, or a path
+
+[format_strings]         # where this project's format strings are
+enable = true            # the colouring, the popup and the completion — `false` is all three at once
+std = true               # `{…}` — std::format / std::print / fmt::format, fmt::print
+printf = true            # `%…` — printf, fprintf, snprintf, fmt::printf, fmt::sprintf
+scanf = true             # `%…` with scansets — scanf, sscanf
+
+[format_strings.functions]   # your own, keyed by the name the analysis RESOLVES them to
+"mylib::logf" = "printf"                                 # printf's syntax, format string first
+"mylib::log" = "std"
+"mylib::trace" = { syntax = "printf", argument = 1 }     # `trace(level, fmt, …)`
 ```
 
 ### CUDA
@@ -218,13 +222,55 @@ baseline colouring does not depend on another extension.
 
 Parse errors, plus checks a compiler would not tell you while you type:
 
-```text
-syntax-error  param-type-check  assign-type-check  argument-count  return-type-mismatch  missing-return
-undefined-name  undefined-field  redefinition  unused  access-invisible  concept-not-satisfied
-include-not-found  macro-redefined  macro-parentheses  module-note  assignment-in-condition
-unnecessary-branch  simplify-boolean-expr  else-after-return  braces-around-statements  implicit-bool-conversion
-cstyle-cast  use-auto  use-nullptr  use-override
-```
+| Code | Severity | Meaning |
+| --- | --- | --- |
+| `syntax-error` | Error | the text does not parse |
+| `param-type-check` | Error | an argument's type cannot go to the parameter |
+| `assign-type-check` | Error | an assignment or initialisation does not fit the type |
+| `undefined-field` | Error | the member is not in the type (a class template's member list is a pattern and is skipped) |
+| `unresolved-call-or-receiver` | Error | the name is not declared |
+| `redefinition` | Error | the same entity is defined twice in one scope |
+| `argument-count` | Error | the call passes the wrong number of arguments |
+| `return-type-mismatch` | Error | a `return` does not fit the declared type |
+| `dangling-return` | Error | a reference, pointer or view of something that dies when the function returns — a local, a temporary, or a pointer a local handed out |
+| `dangling-field` | Error | a view, reference or pointer member initialised from a by-value parameter or a temporary, which do not outlive the object |
+| `use-after-free` | Error | a pointer read after the memory it refers to was released — by `delete`/`free`/`destroy_at`/`reset()`, or by a call to a function whose fact says it frees that argument |
+| `ue-naming` | Hint | Unreal Engine's prefix conventions — `UCLASS` → `U`/`A`, `USTRUCT` → `F`, `UENUM` → `E`, a boolean member → `b…` — **UE** (`[unreal] enable`) |
+| `ue-generate-body` | Error | a `UCLASS`/`USTRUCT` whose body writes no `GENERATED_BODY()` — **UE** (`[unreal] enable`) |
+| `ue-generated-header` | Error | a file with reflection annotations and no `*.generated.h` include, or one that is not the last include — **UE** (`[unreal] enable`) |
+| `ue-macro-scope` | Warning | a `UPROPERTY`/`UFUNCTION` on a local, a parameter or a file-scope declaration — the build tool reflects class members only — **UE** (`[unreal] enable`) |
+| `ue-specifier` | Warning | a specifier the engine does not know, which the build tool silently ignores — **UE** (`[unreal] enable`) |
+| `include-not-found` | Warning | the `#include` was not found — a warning, because the search is ours rather than the compiler's |
+| `missing-include` | Warning | a type is used and no include in this file declares it; the fix names the header, and the standard library is never named |
+| `access-invisible` | Error | a member reached from somewhere that may not reach it |
+| `missing-return` | Error | a function that promises a value can reach its end |
+| `concept-not-satisfied` | Error | a constraint is not met |
+| `contract-on-virtual-function` | Error | a contract specifier on a `virtual` function (C++26, P2900; C++29 allows it) |
+| `contract-on-defaulted-function` | Error | a contract specifier on a function defaulted on its first declaration (C++26, P2900) |
+| `override-nonexistent` | Error | `override` on a function that no base class declares, or outside a class definition |
+| `final-misplaced` | Error | `final` on a function that is neither `virtual` nor overriding one — which the standard does not allow |
+| `final-class-derived` | Error | a class deriving from a class declared `final` |
+| `override-of-final` | Error | an override of a function the base declares `final` |
+| `abstract-class-instantiated` | Error | a by-value object whose class still has an unoverridden `= 0` virtual function |
+| `pure-virtual-not-overridden` | Warning | a class that overrides some of its base's pure virtual functions and leaves the rest — it is still abstract |
+| `ascend-dynamic-allocation` | Error | `new`/`delete` inside an AI Core kernel — **Ascend C** (`[compile.ascend]`) |
+| `ascend-exception` | Error | `try`/`catch`/`throw` inside an AI Core kernel — **Ascend C** (`[compile.ascend]`) |
+| `ascend-std-type` | Warning | a standard-library container inside an AI Core kernel — **Ascend C** (`[compile.ascend]`) |
+| `macro-redefined` | Warning | the same macro is redefined with a different body |
+| `unnecessary-branch` | Warning | a branch that cannot run (`if constexpr`/`if consteval` are not reported) |
+| `assignment-in-condition` | Warning | an assignment inside a condition |
+| `cstyle-cast` | Warning | a C-style cast (a `(void)` cast is not reported) |
+| `macro-parentheses` | Warning | a macro body without parentheses of its own |
+| `unused` | Hint | a name nothing reads (tag: Unnecessary; `[[maybe_unused]]` and RAII guards are not reported) |
+| `braces-around-statements` | Hint | a single-statement branch without braces |
+| `use-nullptr` | Hint | `0`/`NULL` used as a null pointer |
+| `use-override` | Hint | an overriding function without `override`/`final` |
+| `simplify-boolean-expr` | Hint | a boolean expression that can be simplified |
+| `else-after-return` | Hint | an `else` after a `return` (`if constexpr`/`if consteval` are not reported) |
+| `use-auto` | Hint | a declaration that could be written `auto` |
+| `implicit-bool-conversion` | Hint | an arithmetic value converted to `bool` |
+| `module-note` | Information | a note about a module's position (not a complaint, no squiggle) |
+
 
 Every rule has a stable kebab-case code and is switched by name in `[diagnostics]` (`disable` wins over `enable`). A file
 whose includes have not been read yet reports nothing rather than guessing: the diagnostic arrives when the index can
